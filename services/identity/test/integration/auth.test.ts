@@ -1,22 +1,27 @@
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { AppModule } from '../../src/app.module';
 import { IdentityDatabase } from '../../src/identity.database';
+import { hashPassword } from '../../src/security/password-hash';
 
 const email = `registration-${randomUUID()}@example.test`;
 const duplicateEmail = `duplicate-${randomUUID()}@example.test`;
 const invalidEmail = `invalid-${randomUUID()}`;
 const shortPasswordEmail = `short-password-${randomUUID()}@example.test`;
+const loginEmail = `login-${randomUUID()}@example.test`;
 const password = 'a long test-only password';
+const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 let database: Pool | undefined;
 let app: INestApplication | undefined;
-let registrationUrl: string;
+let authUrl: string;
+let loginUserId: string;
 
 beforeAll(async () => {
   if (!process.env.IDENTITY_TEST_DATABASE_URL && existsSync('.env.test.local')) {
@@ -33,6 +38,13 @@ beforeAll(async () => {
     "SELECT to_regclass('users') AS users_table",
   );
   expect(schema.rows[0].users_table).toBe('users');
+  const loginUser = await database.query<{ id: string }>(
+    "INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'admin') RETURNING id",
+    [loginEmail, await hashPassword(password)],
+  );
+  loginUserId = loginUser.rows[0].id;
+  const privateKey = signingKeys.privateKey.export({ format: 'der', type: 'pkcs8' });
+  vi.stubEnv('IDENTITY_JWT_PRIVATE_KEY', privateKey.toString('base64'));
 
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(IdentityDatabase)
@@ -40,26 +52,31 @@ beforeAll(async () => {
     .compile();
   app = module.createNestApplication();
   await app.listen(0, '127.0.0.1');
-  registrationUrl = `${await app.getUrl()}/api/auth/register`;
+  authUrl = `${await app.getUrl()}/api/auth`;
 });
 
 afterAll(async () => {
   try {
     await app?.close();
     await database?.query('DELETE FROM users WHERE lower(email) = ANY($1::text[])', [
-      [email, duplicateEmail, invalidEmail, shortPasswordEmail],
+      [email, duplicateEmail, invalidEmail, shortPasswordEmail, loginEmail],
     ]);
   } finally {
+    vi.unstubAllEnvs();
     await database?.end();
   }
 });
 
-function register(body: object): Promise<Response> {
-  return fetch(registrationUrl, {
+function postAuth(path: 'register' | 'login', body: object): Promise<Response> {
+  return fetch(`${authUrl}/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+function register(body: object): Promise<Response> {
+  return postAuth('register', body);
 }
 
 test('registers a new attendee and stores a password hash', async () => {
@@ -96,4 +113,33 @@ test('allows only one concurrent registration per email, regardless of case', as
   expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
   const result = await database!.query('SELECT id FROM users WHERE lower(email) = $1', [duplicateEmail]);
   expect(result.rows).toHaveLength(1);
+});
+
+test('signs in with correct credentials and issues a verifiable access token', async () => {
+  const response = await postAuth('login', { email: loginEmail.toUpperCase(), password });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  const body = await response.json();
+  expect(body).toEqual({ accessToken: expect.any(String), tokenType: 'Bearer', expiresIn: 900 });
+
+  const claims = new JwtService().verify(body.accessToken, {
+    publicKey: signingKeys.publicKey.export({ format: 'pem', type: 'spki' }),
+    algorithms: ['RS256'],
+    issuer: 'seatline-identity',
+    audience: 'seatline-api',
+  });
+  expect(claims).toMatchObject({ sub: loginUserId, role: 'admin' });
+  expect(claims.exp - claims.iat).toBe(900);
+});
+
+test('returns the same unauthorized response for wrong passwords and unknown accounts', async () => {
+  const [wrongPassword, unknownAccount] = await Promise.all([
+    postAuth('login', { email: loginEmail, password: 'incorrect password' }),
+    postAuth('login', { email: `unknown-${randomUUID()}@example.test`, password }),
+  ]);
+
+  expect(wrongPassword.status).toBe(401);
+  expect(unknownAccount.status).toBe(401);
+  expect(await wrongPassword.json()).toEqual(await unknownAccount.json());
 });
