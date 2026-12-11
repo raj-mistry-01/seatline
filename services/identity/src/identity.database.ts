@@ -1,9 +1,16 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, QueryResult, QueryResultRow } from 'pg';
 
 @Injectable()
 export class IdentityDatabase implements OnModuleInit, OnModuleDestroy {
   private pool?: Pool;
+
+  query<Row extends QueryResultRow>(sql: string, parameters: unknown[]): Promise<QueryResult<Row>> {
+    if (!this.pool) {
+      throw new Error('Identity database is unavailable.');
+    }
+    return this.pool.query<Row>(sql, parameters);
+  }
 
   async onModuleInit(): Promise<void> {
     const connectionString = process.env.IDENTITY_DATABASE_URL;
