@@ -1,0 +1,52 @@
+# Seatline TDD Workflow
+
+## Set up the test tooling on `tdd-setup`
+
+1. Create the TypeScript workspace. Keep a separate `package.json` for each service and the React frontend so each package can declare its dependencies and run its own tests.
+2. Configure Vitest with shared defaults and package-level test scripts. Provide a root `npm test` command that runs the suite once and exits with a failure status if any test fails. Individual packages can run their own tests during development.
+3. Set up isolated PostgreSQL test databases. Apply the owning service's migrations before its integration suite, and isolate test data so each test starts from a known state. Use dedicated test credentials and connection settings.
+4. Verify the setup with one unit smoke test and one test that connects to real PostgreSQL. The setup is ready when a fresh checkout can run both through the root command using documented test prerequisites.
+
+## Run the Identity tests locally
+
+Use Node.js 22.12 or newer and install the workspace dependencies with `npm ci`. Run `npm run test:unit` for the unit suite.
+
+For the full suite, create a PostgreSQL database named `identity_test` using your local PostgreSQL instance. Give a dedicated test role access to that database and set `IDENTITY_TEST_DATABASE_URL` in your shell to its connection string. For example, in PowerShell:
+
+```powershell
+$env:IDENTITY_TEST_DATABASE_URL = 'postgresql://identity_test:YOUR_TEST_PASSWORD@127.0.0.1:5432/identity_test'
+npm test
+```
+
+For local development, you can also set `IDENTITY_TEST_DATABASE_URL` in `services/identity/.env.test.local`. Git ignores this file. CI can provide the same setting as an environment variable.
+
+Run `npm run test:report` with the same database settings to generate `services/identity/.vitest/junit.xml`. The setup smoke test only queries the current database name. Add Identity migrations and per-test data setup when implementing the first feature that writes to the database.
+
+## Repeat Red → Green → Refactor for each behavior
+
+| Step | What to do | What Git should show |
+| --- | --- | --- |
+| Red | Write a test for one observable behavior and run it. Check that it fails because that behavior is missing or incorrect. | Commit the failing test with a message naming the expected behavior. |
+| Green | Implement the smallest change that satisfies the test. Run the test and the existing suite for that package. | Commit the implementation that makes the test pass. |
+| Refactor | Improve the code or tests if needed, then rerun the suite. | Commit a refactor when there is a concrete improvement to make. |
+
+For example, start Identity with a test that a new email can register. Then add a separate cycle for duplicate email and another for sign-in. The registration tests stay in the suite as the service grows.
+
+Add a `Co-authored-by` trailer to every AI-assisted commit, with two blank lines immediately before the trailer. Keep the assessment's complete AI chat history for submission.
+
+## Choose tests by behavior
+
+| Test | Use it when | Seatline example |
+| --- | --- | --- |
+| Unit | A business rule can be exercised in isolation. | Reject a fractional ticket quantity. |
+| Functional API | The behavior is visible through an HTTP request and response. | Registration accepts a valid email, or Ticketing rejects a cancellation from someone who does not own the booking. |
+| Database integration | Correctness depends on real constraints, transactions, or concurrent writes. | Submit two simultaneous requests for the last ticket. Assert that one succeeds and PostgreSQL contains one booking with zero tickets left. |
+| Cross-service integration | Correctness depends on messages moving between services. | Publish a committed Ticketing update through Debezium and Kafka, then verify that Projection updates the listing Discovery serves. |
+
+Use the smallest test that proves the behavior. An HTTP test backed by real PostgreSQL can cover the API contract and database behavior together. Add Kafka and Debezium to the test environment when the projection flow is ready to exercise.
+
+## Run the same suite in CI
+
+CI installs dependencies from the lockfile, starts the test dependencies, and runs the root test command. Run it on pushes and pull requests. Each completed feature should pass the full suite before merge. A Red commit can appear in feature history as part of TDD.
+
+Generate a JUnit test report with Vitest and publish it as a CI artifact for review and assessment submission. Run coverage alongside the suite when reporting coverage results.
