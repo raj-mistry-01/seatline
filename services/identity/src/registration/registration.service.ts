@@ -1,5 +1,5 @@
 import { randomBytes, scrypt } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { IdentityDatabase } from '../identity.database';
 
 type RegisteredUser = { id: string; email: string; role: 'attendee' };
@@ -27,9 +27,14 @@ export class RegistrationService {
     const result = await this.database.query<RegisteredUser>(
       `INSERT INTO users (email, password_hash, role)
        VALUES ($1, $2, 'attendee')
+       ON CONFLICT ((lower(email))) DO NOTHING
        RETURNING id, email, role`,
       [email, passwordHash],
     );
-    return result.rows[0];
+    const [user] = result.rows;
+    if (!user) {
+      throw new ConflictException('An account with this email already exists.');
+    }
+    return user;
   }
 }
