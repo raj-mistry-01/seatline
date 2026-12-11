@@ -20,7 +20,19 @@ npm test
 
 For local development, you can also set `IDENTITY_TEST_DATABASE_URL` in `services/identity/.env.test.local`. Git ignores this file. CI can provide the same setting as an environment variable.
 
-Run `npm run test:report` with the same database settings to generate `services/identity/.vitest/junit.xml`. The setup smoke test only queries the current database name. Add Identity migrations and per-test data setup when implementing the first feature that writes to the database.
+Run `npm run test:report` with the same database settings to generate `services/identity/.vitest/junit.xml`. The setup smoke test only queries the current database name. Before adding registration integration tests, apply the Identity SQL scripts to `identity_test` and isolate the records each test creates.
+
+## Configure the Identity service database
+
+Apply `01_schema.sql` followed by `02_indexes.sql` from `db/db_scripts/identity/` on `feature/db-scripts` to the local `identity_db` database. Run these scripts in pgAdmin as a separate setup step. Identity checks for the `users` table on startup.
+
+Set the application connection in `services/identity/.env.local`. Use a PostgreSQL role with access to `identity_db` and URL-encode special characters in the password. Git ignores this file.
+
+```dotenv
+IDENTITY_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/identity_db
+```
+
+Build and start the service from the repo root with `npm run build -w @seatline/identity` and `npm start -w @seatline/identity`. Keep `IDENTITY_TEST_DATABASE_URL` in `.env.test.local` connected to `identity_test`.
 
 ## Repeat Red → Green → Refactor for each behavior
 
