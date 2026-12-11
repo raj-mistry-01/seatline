@@ -4,14 +4,17 @@ import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Client } from 'pg';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { AppModule } from '../../src/app.module';
 import { IdentityDatabase } from '../../src/identity.database';
 
 const email = `registration-${randomUUID()}@example.test`;
+const duplicateEmail = `duplicate-${randomUUID()}@example.test`;
+const invalidEmail = `invalid-${randomUUID()}`;
+const shortPasswordEmail = `short-password-${randomUUID()}@example.test`;
 const password = 'a long test-only password';
-let database: Client | undefined;
+let database: Pool | undefined;
 let app: INestApplication | undefined;
 let registrationUrl: string;
 
@@ -25,8 +28,7 @@ beforeAll(async () => {
     throw new Error('Set IDENTITY_TEST_DATABASE_URL to the dedicated identity_test database.');
   }
 
-  database = new Client({ connectionString, connectionTimeoutMillis: 3000 });
-  await database.connect();
+  database = new Pool({ connectionString, connectionTimeoutMillis: 3000 });
   const schema = await database.query<{ users_table: string | null }>(
     "SELECT to_regclass('users') AS users_table",
   );
@@ -44,19 +46,24 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await app?.close();
-    await database?.query('DELETE FROM users WHERE lower(email) = $1', [email]);
+    await database?.query('DELETE FROM users WHERE lower(email) = ANY($1::text[])', [
+      [email, duplicateEmail, invalidEmail, shortPasswordEmail],
+    ]);
   } finally {
     await database?.end();
   }
 });
 
-test('registers a new attendee and stores a password hash', async () => {
-  const response = await fetch(registrationUrl, {
+function register(body: object): Promise<Response> {
+  return fetch(registrationUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, role: 'admin' }),
+    body: JSON.stringify(body),
   });
+}
 
+test('registers a new attendee and stores a password hash', async () => {
+  const response = await register({ email, password, role: 'admin' });
   expect(response.status).toBe(201);
   const body = await response.json();
   expect(body).toEqual({ id: expect.any(String), email, role: 'attendee' });
@@ -68,4 +75,25 @@ test('registers a new attendee and stores a password hash', async () => {
   expect(result.rows[0].role).toBe('attendee');
   expect(result.rows[0].password_hash).toBeTruthy();
   expect(result.rows[0].password_hash).not.toBe(password);
+});
+
+test.each([
+  { email: invalidEmail, password },
+  { email: shortPasswordEmail, password: 'short' },
+])('rejects invalid registration input without creating a user', async (input) => {
+  const response = await register(input);
+  expect(response.status).toBe(400);
+  const result = await database!.query('SELECT id FROM users WHERE email = $1', [input.email]);
+  expect(result.rows).toEqual([]);
+});
+
+test('allows only one concurrent registration per email, regardless of case', async () => {
+  const responses = await Promise.all([
+    register({ email: duplicateEmail, password }),
+    register({ email: duplicateEmail.toUpperCase(), password }),
+  ]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  const result = await database!.query('SELECT id FROM users WHERE lower(email) = $1', [duplicateEmail]);
+  expect(result.rows).toHaveLength(1);
 });
