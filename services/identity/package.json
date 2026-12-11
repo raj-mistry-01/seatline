@@ -5,9 +5,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env.local dist/main.js",
-    "test": "vitest run",
+    "test": "node ../../scripts/test-report.mjs",
     "test:unit": "vitest run test/unit",
-    "test:report": "vitest run --reporter=default --reporter=junit --outputFile.junit=.vitest/junit.xml"
+    "test:report": "npm run test"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
