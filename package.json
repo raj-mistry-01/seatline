@@ -1,0 +1,13 @@
+{
+  "name": "seatline",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": ["services/*"],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "test:unit": "npm run test:unit --workspaces --if-present",
+    "test:report": "npm run test:report --workspaces --if-present"
+  }
+}
