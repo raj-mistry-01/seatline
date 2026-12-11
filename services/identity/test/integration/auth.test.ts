@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { INestApplication } from '@nestjs/common';
@@ -17,6 +17,7 @@ const invalidEmail = `invalid-${randomUUID()}`;
 const shortPasswordEmail = `short-password-${randomUUID()}@example.test`;
 const loginEmail = `login-${randomUUID()}@example.test`;
 const password = 'a long test-only password';
+const invitationAddresses: string[] = [];
 const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 let database: Pool | undefined;
 let app: INestApplication | undefined;
@@ -59,15 +60,20 @@ afterAll(async () => {
   try {
     await app?.close();
     await database?.query('DELETE FROM users WHERE lower(email) = ANY($1::text[])', [
-      [email, duplicateEmail, invalidEmail, shortPasswordEmail, loginEmail],
+      [email, duplicateEmail, invalidEmail, shortPasswordEmail, loginEmail, ...invitationAddresses],
     ]);
+    if (invitationAddresses.length) {
+      await database?.query('DELETE FROM admin_invitations WHERE lower(email) = ANY($1::text[])', [
+        invitationAddresses,
+      ]);
+    }
   } finally {
     vi.unstubAllEnvs();
     await database?.end();
   }
 });
 
-function postAuth(path: 'register' | 'login', body: object): Promise<Response> {
+function postAuth(path: 'register' | 'register/admin' | 'login', body: object): Promise<Response> {
   return fetch(`${authUrl}/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -142,4 +148,52 @@ test('returns the same unauthorized response for wrong passwords and unknown acc
   expect(wrongPassword.status).toBe(401);
   expect(unknownAccount.status).toBe(401);
   expect(await wrongPassword.json()).toEqual(await unknownAccount.json());
+});
+
+async function provisionInvitation(options: { expired?: boolean; failedAttempts?: number } = {}) {
+  const email = `invited-${randomUUID()}@example.test`;
+  const code = randomUUID();
+  invitationAddresses.push(email);
+  await database!.query(
+    `INSERT INTO admin_invitations (email, code_hash, created_at, expires_at, failed_attempts)
+     VALUES ($1, $2, CURRENT_TIMESTAMP - INTERVAL '1 hour',
+             CURRENT_TIMESTAMP + make_interval(mins => $3), $4)`,
+    [email, createHash('sha256').update(code).digest(), options.expired ? -1 : 15, options.failedAttempts ?? 0],
+  );
+  return { email, code, password };
+}
+
+test('creates exactly one admin when two requests redeem the same invitation', async () => {
+  const invitation = await provisionInvitation();
+  const responses = await Promise.all([
+    postAuth('register/admin', invitation),
+    postAuth('register/admin', { ...invitation, email: invitation.email.toUpperCase() }),
+  ]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 400]);
+  const created = responses.find((response) => response.status === 201)!;
+  expect(await created.json()).toEqual({ id: expect.any(String), email: invitation.email, role: 'admin' });
+  const state = await database!.query(
+    'SELECT users.role, admin_invitations.used_at IS NOT NULL AS used FROM users JOIN admin_invitations USING (email) WHERE email = $1',
+    [invitation.email],
+  );
+  expect(state.rows).toEqual([{ role: 'admin', used: true }]);
+});
+
+test('rejects an expired invitation without creating an account', async () => {
+  const invitation = await provisionInvitation({ expired: true });
+  expect((await postAuth('register/admin', invitation)).status).toBe(400);
+  const accounts = await database!.query('SELECT id FROM users WHERE email = $1', [invitation.email]);
+  expect(accounts.rows).toEqual([]);
+});
+
+test('locks the invitation after the fifth wrong code', async () => {
+  const invitation = await provisionInvitation({ failedAttempts: 4 });
+  expect((await postAuth('register/admin', { ...invitation, code: randomUUID() })).status).toBe(400);
+  expect((await postAuth('register/admin', invitation)).status).toBe(400);
+
+  const state = await database!.query('SELECT failed_attempts, used_at FROM admin_invitations WHERE email = $1', [
+    invitation.email,
+  ]);
+  expect(state.rows).toEqual([{ failed_attempts: 5, used_at: null }]);
 });
