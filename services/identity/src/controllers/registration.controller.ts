@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Inject, Post } from '@nestjs/common';
-import { RegistrationService } from './registration.service';
+import { RegistrationService } from '../services/registration.service';
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const minimumPasswordLength = 15;
