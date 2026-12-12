@@ -1,10 +1,17 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, QueryResult, QueryResultRow } from 'pg';
 
 @Injectable()
 export class TicketingDatabase implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(TicketingDatabase.name);
   private pool?: Pool;
+
+  query<Row extends QueryResultRow>(sql: string, parameters: unknown[]): Promise<QueryResult<Row>> {
+    if (!this.pool) {
+      throw new Error('Ticketing database is unavailable.');
+    }
+    return this.pool.query<Row>(sql, parameters);
+  }
 
   async onModuleInit(): Promise<void> {
     const connectionString = process.env.TICKETING_DATABASE_URL;
