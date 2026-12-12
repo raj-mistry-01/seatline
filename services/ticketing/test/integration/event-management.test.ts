@@ -13,6 +13,7 @@ const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const eventCodes: string[] = [];
 let database: Pool | undefined;
 let app: INestApplication | undefined;
+let apiUrl: string;
 let eventsUrl: string;
 
 beforeAll(async () => {
@@ -36,7 +37,8 @@ beforeAll(async () => {
     .compile();
   app = module.createNestApplication();
   await app.listen(0, '127.0.0.1');
-  eventsUrl = `${await app.getUrl()}/api/events`;
+  apiUrl = `${await app.getUrl()}/api`;
+  eventsUrl = `${apiUrl}/events`;
 }, 15000);
 
 afterAll(async () => {
@@ -58,12 +60,12 @@ afterAll(async () => {
   }
 });
 
-function issueToken(role: 'admin' | 'attendee', expiresIn = 900): string {
+function issueToken(role: 'admin' | 'attendee', expiresIn = 900, userId = randomUUID()): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   const issuedAt = Math.floor(Date.now() / 1000);
   const header = encode({ alg: 'RS256', typ: 'JWT' });
   const claims = encode({
-    iss: 'seatline-identity', aud: 'seatline-api', sub: randomUUID(), role,
+    iss: 'seatline-identity', aud: 'seatline-api', sub: userId, role,
     iat: issuedAt, exp: issuedAt + expiresIn,
   });
   const message = `${header}.${claims}`;
@@ -217,4 +219,94 @@ test('deletes an event and preserves booking history while cancelling confirmed 
     event.id, 'EventDeleted',
   ]);
   expect(outbox.rows).toEqual([{ payload: { id: event.id, listingVersion: 2, deleted: true } }]);
+});
+
+function book(eventId: string, token: string, key: string, tickets = 1) {
+  return fetch(`${eventsUrl}/${eventId}/book`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ tickets }),
+  });
+}
+
+function cancel(bookingId: string, token: string) {
+  return fetch(`${apiUrl}/bookings/${bookingId}/cancel`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+async function bookingState(eventId: string) {
+  const { rows } = await database!.query(
+    `SELECT available_seats, listing_version,
+            (SELECT count(*)::int FROM bookings WHERE event_id = events.id) AS booking_count,
+            (SELECT count(*)::int FROM outbox_events WHERE aggregate_id = events.id) AS outbox_count
+     FROM events WHERE id = $1`,
+    [eventId],
+  );
+  return rows[0];
+}
+
+test('allows only one attendee to book the last ticket and writes one availability update', async () => {
+  const event = await createEvent(issueToken('admin'), { ...eventInput(), availableSeats: 1 });
+  const responses = await Promise.all([
+    book(event.id, issueToken('attendee'), randomUUID()),
+    book(event.id, issueToken('attendee'), randomUUID()),
+  ]);
+
+  expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+  const accepted = responses.find(({ status }) => status === 201)!;
+  expect(await accepted.json()).toMatchObject({
+    eventId: event.id, ticketCount: 1, totalPricePaise: 50000, status: 'confirmed',
+  });
+  expect(await bookingState(event.id)).toEqual({
+    available_seats: 0, listing_version: '2', booking_count: 1, outbox_count: 2,
+  });
+});
+
+test('returns the original booking for concurrent retries and rejects a changed ticket count', async () => {
+  const event = await createEvent(issueToken('admin'));
+  const attendee = issueToken('attendee');
+  const key = randomUUID();
+  const responses = await Promise.all([book(event.id, attendee, key, 2), book(event.id, attendee, key, 2)]);
+  expect(responses.map(({ status }) => status)).toEqual([201, 201]);
+  const [first, retry] = await Promise.all(responses.map((response) => response.json()));
+  expect(retry).toEqual(first);
+  expect(first).toMatchObject({ id: expect.any(String), ticketCount: 2, totalPricePaise: 100000 });
+  const anotherEvent = await createEvent(issueToken('admin'));
+  expect((await book(anotherEvent.id, attendee, key, 2)).status).toBe(409);
+  expect((await book(event.id, attendee, key, 3)).status).toBe(409);
+  expect(await bookingState(event.id)).toEqual({
+    available_seats: 78, listing_version: '2', booking_count: 1, outbox_count: 2,
+  });
+});
+
+test('shows only the caller’s bookings and restores tickets exactly once when cancellation races', async () => {
+  const event = await createEvent(issueToken('admin'));
+  const ownerId = randomUUID();
+  const attendee = issueToken('attendee', 900, ownerId);
+  const otherAttendee = issueToken('attendee');
+  const response = await book(event.id, attendee, randomUUID(), 2);
+  expect(response.status).toBe(201);
+  const booking = await response.json();
+  expect(booking).toMatchObject({ userId: ownerId, status: 'confirmed' });
+
+  const myBookings = (token: string) => fetch(`${apiUrl}/bookings/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const mine = await myBookings(attendee);
+  expect(mine.status).toBe(200);
+  expect(await mine.json()).toEqual([expect.objectContaining({ id: booking.id, eventName: event.name, canCancel: true })]);
+  const other = await myBookings(otherAttendee);
+  expect(other.status).toBe(200);
+  expect(await other.json()).toEqual([]);
+  expect((await cancel(booking.id, otherAttendee)).status).toBe(404);
+
+  const cancellations = await Promise.all([cancel(booking.id, attendee), cancel(booking.id, attendee)]);
+  expect(cancellations.map(({ status }) => status).sort()).toEqual([200, 409]);
+  expect(await (await myBookings(attendee)).json()).toEqual([expect.objectContaining({
+    id: booking.id, status: 'cancelled', cancellationReason: 'attendee_cancelled', canCancel: false,
+  })]);
+  expect(await bookingState(event.id)).toEqual({
+    available_seats: 80, listing_version: '3', booking_count: 1, outbox_count: 3,
+  });
 });
