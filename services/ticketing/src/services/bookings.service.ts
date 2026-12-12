@@ -16,6 +16,7 @@ type Booking = {
 };
 
 type BookingHistoryItem = Booking & { eventName: string; eventStartsAt: Date; canCancel: boolean };
+type CancellationNotice = { id: string; eventName: string; cancelledAt: Date };
 
 const bookingFields = `b.id, b.event_id AS "eventId", b.user_id AS "userId",
   b.ticket_count AS "ticketCount", b.total_price_paise::float8 AS "totalPricePaise",
@@ -74,6 +75,18 @@ export class BookingsService {
               (b.status = 'confirmed' AND e.deleted_at IS NULL AND e.starts_at > clock_timestamp()) AS "canCancel"
        FROM bookings AS b JOIN events AS e ON e.id = b.event_id
        WHERE b.user_id = $1 ORDER BY b.booked_at DESC, b.id DESC`,
+      [userId],
+    );
+    return rows;
+  }
+
+  async listCancellationNotices(userId: string): Promise<CancellationNotice[]> {
+    const { rows } = await this.database.query<CancellationNotice>(
+      `SELECT b.id, e.name AS "eventName", b.cancelled_at AS "cancelledAt"
+       FROM bookings AS b JOIN events AS e ON e.id = b.event_id
+       WHERE b.user_id = $1 AND b.status = 'cancelled' AND b.cancellation_reason = 'event_cancelled'
+       ORDER BY b.cancelled_at DESC, b.id DESC
+       LIMIT 40`,
       [userId],
     );
     return rows;

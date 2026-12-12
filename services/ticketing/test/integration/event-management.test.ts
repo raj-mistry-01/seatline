@@ -135,6 +135,28 @@ test('creates the event and its outbox record for a valid admin token', async ()
   expect(rows).toEqual([{ event_id: created.id, event_type: 'EventCreated', payload: created }]);
 });
 
+test('lists matching events directly from Ticketing with admin access and cancellation status', async () => {
+  const admin = issueToken('admin');
+  const input = eventInput();
+  const first = await createEvent(admin, { ...input, name: `${input.code} Opening night` });
+  const next = await createEvent(admin, {
+    ...eventInput(), name: `${input.code} Closing night`, startsAt: '2030-10-03T18:30:00.000Z',
+  });
+  const path = `/manage?q=${input.code}&limit=1`;
+  expect((await requestEvent('GET', path)).status).toBe(401);
+  expect((await requestEvent('GET', path, issueToken('attendee'))).status).toBe(403);
+  expect((await requestEvent('GET', '/manage?limit=0', admin)).status).toBe(400);
+
+  const initial = await requestEvent('GET', path, admin);
+  expect(initial.status).toBe(200);
+  expect(await initial.json()).toEqual({ events: [{ ...next, cancelled: false }], hasMore: true });
+  expect((await requestEvent('DELETE', `/${first.id}`, admin)).status).toBe(204);
+  const second = await requestEvent('GET', `${path}&offset=1`, admin);
+  expect(await second.json()).toEqual({
+    events: [{ ...first, listingVersion: first.listingVersion + 1, cancelled: true }], hasMore: false,
+  });
+});
+
 test('rejects duplicate event codes on create and update without changing the listing', async () => {
   const admin = issueToken('admin');
   const first = await createEvent(admin);
@@ -182,11 +204,11 @@ test('updates event details and adds seats without losing concurrent additions',
 test('deletes an event and preserves booking history while cancelling confirmed bookings', async () => {
   const admin = issueToken('admin');
   const event = await createEvent(admin);
-  const { rows: [confirmed] } = await database!.query(
-    `INSERT INTO bookings (event_id, user_id, ticket_count, total_price_paise, idempotency_key)
-     VALUES ($1, $2, 2, 100000, $3) RETURNING id, booked_at, user_id`,
-    [event.id, randomUUID(), randomUUID()],
-  );
+  const userId = randomUUID();
+  const attendee = issueToken('attendee', 900, userId);
+  const booked = await book(event.id, attendee, randomUUID(), 2);
+  expect(booked.status).toBe(201);
+  const confirmed = await booked.json();
   const { rows: [previous] } = await database!.query(
     `INSERT INTO bookings (event_id, user_id, ticket_count, total_price_paise, idempotency_key,
                           status, cancelled_at, cancellation_reason)
@@ -206,19 +228,33 @@ test('deletes an event and preserves booking history while cancelling confirmed 
   );
   expect(bookings.rows).toHaveLength(2);
   expect(bookings.rows.find((booking) => booking.id === confirmed.id)).toMatchObject({
-    user_id: confirmed.user_id, status: 'cancelled', cancellation_reason: 'event_cancelled',
-    cancelled_at: expect.any(Date), booked_at: confirmed.booked_at, total_price_paise: '100000',
+    user_id: userId, status: 'cancelled', cancellation_reason: 'event_cancelled',
+    cancelled_at: expect.any(Date), booked_at: new Date(confirmed.bookedAt), total_price_paise: '100000',
   });
   expect(bookings.rows.find((booking) => booking.id === previous.id)).toMatchObject({
     status: 'cancelled', cancellation_reason: 'attendee_cancelled', cancelled_at: previous.cancelled_at,
   });
+  const history = await fetch(`${apiUrl}/bookings/me`, { headers: { Authorization: `Bearer ${attendee}` } });
+  expect(history.status).toBe(200);
+  expect(await history.json()).toEqual([expect.objectContaining({
+    id: confirmed.id, eventId: event.id, status: 'cancelled', cancellationReason: 'event_cancelled', canCancel: false,
+  })]);
+  const notices = (token?: string) => fetch(`${apiUrl}/bookings/me/notifications`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  expect((await notices()).status).toBe(401);
+  expect((await notices(admin)).status).toBe(403);
+  expect(await (await notices(issueToken('attendee'))).json()).toEqual([]);
+  expect(await (await notices(attendee)).json()).toEqual([
+    { id: confirmed.id, eventName: event.name, cancelledAt: expect.any(String) },
+  ]);
 
   const deleted = await database!.query('SELECT deleted_at, listing_version FROM events WHERE id = $1', [event.id]);
-  expect(deleted.rows).toEqual([{ deleted_at: expect.any(Date), listing_version: '2' }]);
+  expect(deleted.rows).toEqual([{ deleted_at: expect.any(Date), listing_version: '3' }]);
   const outbox = await database!.query('SELECT payload FROM outbox_events WHERE aggregate_id = $1 AND event_type = $2', [
     event.id, 'EventDeleted',
   ]);
-  expect(outbox.rows).toEqual([{ payload: { id: event.id, listingVersion: 2, deleted: true } }]);
+  expect(outbox.rows).toEqual([{ payload: { id: event.id, listingVersion: 3, deleted: true } }]);
 });
 
 function book(eventId: string, token: string, key: string, tickets = 1) {
@@ -306,6 +342,9 @@ test('shows only the caller’s bookings and restores tickets exactly once when 
   expect(await (await myBookings(attendee)).json()).toEqual([expect.objectContaining({
     id: booking.id, status: 'cancelled', cancellationReason: 'attendee_cancelled', canCancel: false,
   })]);
+  expect(await (await fetch(`${apiUrl}/bookings/me/notifications`, {
+    headers: { Authorization: `Bearer ${attendee}` },
+  })).json()).toEqual([]);
   expect(await bookingState(event.id)).toEqual({
     available_seats: 80, listing_version: '3', booking_count: 1, outbox_count: 3,
   });

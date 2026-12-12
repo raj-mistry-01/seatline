@@ -1,5 +1,6 @@
 import {
-  BadRequestException, Body, Controller, Delete, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, UseGuards,
+  BadRequestException, Body, Controller, DefaultValuePipe, Delete, Get, Header, HttpCode, Inject, Param, ParseIntPipe,
+  ParseUUIDPipe, Post, Put, Query, UseGuards,
 } from '@nestjs/common';
 import { AdminGuard } from '../auth/admin.guard';
 import { EventsService } from '../services/events.service';
@@ -50,6 +51,22 @@ function eventDetails(body: Record<string, unknown> | undefined) {
 @UseGuards(AdminGuard)
 export class EventsController {
   constructor(@Inject(EventsService) private readonly events: EventsService) {}
+
+  @Get('manage')
+  @Header('Cache-Control', 'no-store')
+  manage(
+    @Query('q', new DefaultValuePipe('')) term: unknown,
+    @Query('limit', new DefaultValuePipe(12), ParseIntPipe) limit: number,
+    @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
+  ) {
+    if (typeof term !== 'string' || term.length > 200 || term.includes('\u0000')) {
+      throw new BadRequestException('Search must contain at most 200 characters.');
+    }
+    if (limit < 1 || limit > 100 || offset < 0 || offset > maximumSeatCount) {
+      throw new BadRequestException('Use a limit of 1 to 100 and a valid offset.');
+    }
+    return this.events.listForManagement(term.trim(), limit, offset);
+  }
 
   @Post()
   create(@Body() body: Record<string, unknown> | undefined) {

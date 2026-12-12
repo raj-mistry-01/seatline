@@ -19,6 +19,13 @@ function substringPattern(text?: string): string | null {
   return text === undefined ? null : `%${text.replace(/[!%_]/g, '!$&')}%`;
 }
 
+const upcomingListings = `SELECT event_id AS id, event_code AS code, name, venue, category,
+  to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt",
+  ticket_price_paise::float8 AS "ticketPricePaise", available_seats AS "availableSeats",
+  source_version::float8 AS "listingVersion"
+  FROM public.event_listings
+  WHERE deleted_at IS NULL AND starts_at > CURRENT_TIMESTAMP`;
+
 @Injectable()
 export class ListingsService {
   constructor(
@@ -42,12 +49,7 @@ export class ListingsService {
 
   async search(options: SearchOptions): Promise<EventListing[]> {
     const { rows } = await this.database.query<EventListing>(
-      `SELECT event_id AS id, event_code AS code, name, venue, category,
-              to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt",
-              ticket_price_paise::float8 AS "ticketPricePaise", available_seats AS "availableSeats",
-              source_version::float8 AS "listingVersion"
-       FROM public.event_listings
-       WHERE deleted_at IS NULL AND starts_at > CURRENT_TIMESTAMP
+      `${upcomingListings}
          AND ($3::text IS NULL OR lower(name) LIKE lower($3) ESCAPE '!')
          AND ($4::text IS NULL OR lower(venue) LIKE lower($4) ESCAPE '!')
          AND ($5::text IS NULL OR lower(category) = lower($5))
@@ -62,5 +64,10 @@ export class ListingsService {
         options.minPricePaise ?? null, options.maxPricePaise ?? null],
     );
     return rows;
+  }
+
+  async findUpcoming(id: string): Promise<EventListing | undefined> {
+    const { rows } = await this.database.query<EventListing>(`${upcomingListings} AND event_id = $1`, [id]);
+    return rows[0];
   }
 }

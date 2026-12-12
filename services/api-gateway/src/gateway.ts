@@ -5,12 +5,16 @@ export type Upstreams = { identity: URL; ticketing: URL; discovery: URL };
 
 const routes: Array<[keyof Upstreams, string, RegExp]> = [
   ['identity', 'POST', /^\/api\/auth\/(register(?:\/admin)?|login|admin-invitations)\/?$/],
+  ['identity', 'GET', /^\/api\/auth\/me\/?$/],
+  ['identity', 'PATCH', /^\/api\/auth\/me\/?$/],
   ['discovery', 'GET', /^\/api\/events(?:\/search)?\/?$/],
+  ['discovery', 'GET', /^\/api\/events\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/?$/i],
+  ['ticketing', 'GET', /^\/api\/events\/manage\/?$/],
   ['discovery', 'POST', /^\/graphql\/?$/],
   ['ticketing', 'POST', /^\/api\/events(?:\/[^/]+\/(add-seats|book))?\/?$/],
   ['ticketing', 'PUT', /^\/api\/events\/[^/]+\/?$/],
   ['ticketing', 'DELETE', /^\/api\/events\/[^/]+\/?$/],
-  ['ticketing', 'GET', /^\/api\/bookings\/me\/?$/],
+  ['ticketing', 'GET', /^\/api\/bookings\/me(?:\/notifications)?\/?$/],
   ['ticketing', 'POST', /^\/api\/bookings\/[^/]+\/cancel\/?$/],
 ];
 
