@@ -86,3 +86,23 @@ test('lists upcoming and non-deleted events in start order, including sold-out l
       startsAt: nextDay, ticketPricePaise: 80000, availableSeats: 0, listingVersion: 2 },
   ]);
 });
+
+test('combines text, category, price, and date filters in authenticated search', async () => {
+  expect((await get('/search')).status).toBe(401);
+  const filters = new URLSearchParams({ name: 'cOnCErT', venue: 'HALL', category: 'music',
+    startsFrom: tomorrow, startsTo: tomorrow, minPricePaise: '50000', maxPricePaise: '50000' });
+  const response = await get(`/search?${filters}`, token());
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual([expect.objectContaining({ id: id.first })]);
+  const byPrice = await get('/search?minPricePaise=80000', token());
+  expect((await byPrice.json() as Array<{ id: string }>).filter((listing) => Object.values(id).includes(listing.id)))
+    .toEqual([expect.objectContaining({ id: id.second })]);
+  const byName = await get('/search?name=morning', token());
+  expect(await byName.json()).toEqual([expect.objectContaining({ id: id.second })]);
+});
+
+test('rejects invalid or reversed search ranges', async () => {
+  const access = token();
+  expect((await get('/search?minPricePaise=80000&maxPricePaise=40000', access)).status).toBe(400);
+  expect((await get('/search?startsFrom=2030-02-30', access)).status).toBe(400);
+});
