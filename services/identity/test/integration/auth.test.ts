@@ -16,6 +16,8 @@ const duplicateEmail = `duplicate-${randomUUID()}@example.test`;
 const invalidEmail = `invalid-${randomUUID()}`;
 const shortPasswordEmail = `short-password-${randomUUID()}@example.test`;
 const loginEmail = `login-${randomUUID()}@example.test`;
+const accountEmail = `account-${randomUUID()}@example.test`;
+const updatedEmail = `updated-${randomUUID()}@example.test`;
 const password = 'a long test-only password';
 const invitationAddresses: string[] = [];
 const signingKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -60,7 +62,7 @@ afterAll(async () => {
   try {
     await app?.close();
     await database?.query('DELETE FROM users WHERE lower(email) = ANY($1::text[])', [
-      [email, duplicateEmail, invalidEmail, shortPasswordEmail, loginEmail, ...invitationAddresses],
+      [email, duplicateEmail, invalidEmail, shortPasswordEmail, loginEmail, accountEmail, updatedEmail, ...invitationAddresses],
     ]);
     if (invitationAddresses.length) {
       await database?.query('DELETE FROM admin_invitations WHERE lower(email) = ANY($1::text[])', [
@@ -149,6 +151,34 @@ test('returns the same unauthorized response for wrong passwords and unknown acc
   expect(unknownAccount.status).toBe(401);
   expect(await wrongPassword.json()).toEqual(await unknownAccount.json());
 });
+
+test('limits account settings to the signed-in attendee and requires the current password', async () => {
+  const request = (token?: string, changes?: object) => fetch(`${authUrl}/me`, {
+    method: changes ? 'PATCH' : 'GET',
+    headers: { ...(token && { Authorization: `Bearer ${token}` }), 'Content-Type': 'application/json' },
+    body: changes ? JSON.stringify(changes) : undefined,
+  });
+  const created = await register({ email: accountEmail, password });
+  expect(created.status).toBe(201);
+  const { id } = await created.json();
+  const { accessToken } = await (await postAuth('login', { email: accountEmail, password })).json();
+  const admin = await (await postAuth('login', { email: loginEmail, password })).json();
+  expect((await request()).status).toBe(401);
+  expect((await request(admin.accessToken)).status).toBe(403);
+  expect(await (await request(accessToken)).json()).toEqual({ id, email: accountEmail, role: 'attendee' });
+  expect((await request(accessToken, { email: updatedEmail, currentPassword: 'wrong password' })).status).toBe(403);
+  expect((await request(accessToken, { email: loginEmail.toUpperCase(), currentPassword: password })).status).toBe(409);
+  expect((await request(accessToken, { newPassword: 'short', currentPassword: password })).status).toBe(400);
+
+  const edit = await request(accessToken, { email: updatedEmail.toUpperCase(), currentPassword: password });
+  expect(edit.status).toBe(200);
+  expect(await edit.json()).toEqual({ id, email: updatedEmail, role: 'attendee' });
+  const newPassword = 'a different test-only password';
+  expect((await request(accessToken, { newPassword, currentPassword: password })).status).toBe(200);
+  expect((await postAuth('login', { email: accountEmail, password })).status).toBe(401);
+  expect((await postAuth('login', { email: updatedEmail, password })).status).toBe(401);
+  expect((await postAuth('login', { email: updatedEmail, password: newPassword })).status).toBe(200);
+}, 15000);
 
 async function provisionInvitation(options: { expired?: boolean; failedAttempts?: number } = {}) {
   const email = `invited-${randomUUID()}@example.test`;

@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Headers, HttpCode, Inject,
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Inject,
   Param, ParseUUIDPipe, Post, Req, UseGuards,
 } from '@nestjs/common';
 import { AuthenticatedGuard, AuthenticatedRequest } from '../auth/authenticated.guard';
@@ -38,6 +38,12 @@ export class BookingsController {
   @Get('bookings/me')
   myBookings(@Req() request: AuthenticatedRequest) {
     return this.bookings.listFor(request.identity.userId);
+  }
+
+  @Get('bookings/me/notifications')
+  @Header('Cache-Control', 'no-store')
+  cancellationNotices(@Req() request: AuthenticatedRequest) {
+    return this.bookings.listCancellationNotices(attendeeId(request));
   }
 
   @Post('bookings/:id/cancel')

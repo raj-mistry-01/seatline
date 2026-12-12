@@ -1,9 +1,7 @@
 import { BadRequestException, Body, Controller, Inject, Post } from '@nestjs/common';
 import { RegistrationService } from '../services/registration.service';
+import { normalizeEmail, validateNewPassword } from '../security/account-input';
 
-const emailPattern = /^[^\s@\u0000]+@[^\s@\u0000]+\.[^\s@\u0000]+$/u;
-const minimumPasswordLength = 15;
-const maximumPasswordLength = 128;
 type RegistrationBody = { email?: unknown; password?: unknown };
 
 @Controller('api/auth')
@@ -32,18 +30,6 @@ export class RegistrationController {
       throw new BadRequestException('Email and password are required.');
     }
 
-    const email = body.email.trim().toLowerCase();
-    if (email.length > 254 || !emailPattern.test(email)) {
-      throw new BadRequestException('Enter a valid email address.');
-    }
-
-    const passwordLength = Array.from(body.password).length;
-    if (passwordLength < minimumPasswordLength || passwordLength > maximumPasswordLength) {
-      throw new BadRequestException(
-        `Password must be between ${minimumPasswordLength} and ${maximumPasswordLength} characters.`,
-      );
-    }
-
-    return { email, password: body.password };
+    return { email: normalizeEmail(body.email), password: validateNewPassword(body.password) };
   }
 }

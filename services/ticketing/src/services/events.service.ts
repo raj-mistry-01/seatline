@@ -20,6 +20,22 @@ type ListingChange = 'EventCreated' | 'EventUpdated' | 'EventSeatsAdded';
 export class EventsService {
   constructor(@Inject(TicketingDatabase) private readonly database: TicketingDatabase) {}
 
+  async listForManagement(term: string, limit: number, offset: number) {
+    const pattern = `%${term.replace(/[!%_]/g, '!$&')}%`;
+    const { rows } = await this.database.query<{ listing: EventListing; cancelled: boolean }>(
+      `SELECT ${eventListingPayload} AS listing, deleted_at IS NOT NULL AS cancelled
+       FROM events
+       WHERE ($1 = '%%' OR name ILIKE $1 ESCAPE '!' OR code ILIKE $1 ESCAPE '!' OR venue ILIKE $1 ESCAPE '!')
+       ORDER BY starts_at DESC, id
+       LIMIT $2 OFFSET $3`,
+      [pattern, limit + 1, offset],
+    );
+    return {
+      events: rows.slice(0, limit).map(({ listing, cancelled }) => ({ ...listing, cancelled })),
+      hasMore: rows.length > limit,
+    };
+  }
+
   create(event: CreateEvent): Promise<EventListing> {
     return this.writeListingChange(
       'EventCreated',

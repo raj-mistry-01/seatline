@@ -101,6 +101,20 @@ test('combines text, category, price, and date filters in authenticated search',
   expect(await byName.json()).toEqual([expect.objectContaining({ id: id.second })]);
 });
 
+test('returns one authenticated upcoming listing and hides past, deleted, and unknown events', async () => {
+  const access = token();
+  expect((await get(`/${id.first}`)).status).toBe(401);
+  const soldOut = await get(`/${id.second}`, access);
+  expect(soldOut.status).toBe(200);
+  expect(await soldOut.json()).toEqual({
+    id: id.second, code: 'DEMO-B', name: 'Morning Concert', venue: 'River Arena', category: 'Music',
+    startsAt: nextDay, ticketPricePaise: 80000, availableSeats: 0, listingVersion: 2,
+  });
+  for (const hidden of [id.expired, id.deleted, randomUUID()]) {
+    expect((await get(`/${hidden}`, access)).status).toBe(404);
+  }
+});
+
 test('rejects invalid or reversed search ranges', async () => {
   const access = token();
   expect((await get('/search?minPricePaise=80000&maxPricePaise=40000', access)).status).toBe(400);
