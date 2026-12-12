@@ -1,0 +1,285 @@
+name: seatline
+
+x-postgres: &postgres
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 15s
+
+x-http: &http
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT ?? process.env.GATEWAY_PORT)+'/').then(r=>process.exit(r.status===404?0:1),()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 10s
+
+services:
+  identity-db:
+    <<: *postgres
+    image: seatline/identity-db:local
+    build:
+      context: .
+      dockerfile: infra/docker/postgres/Dockerfile
+      args:
+        DATABASE: identity
+    environment:
+      POSTGRES_DB: identity_db
+      POSTGRES_USER: seatline_owner
+      POSTGRES_PASSWORD: ${SEATLINE_IDENTITY_DB_ADMIN_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_IDENTITY_PASSWORD: ${SEATLINE_IDENTITY_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_APPROVED_ADMIN_EMAIL: ${SEATLINE_APPROVED_ADMIN_EMAIL:-}
+    volumes:
+      - identity-data:/var/lib/postgresql/data
+    networks: [identity-data]
+
+  ticketing-db:
+    <<: *postgres
+    image: seatline/ticketing-db:local
+    build:
+      context: .
+      dockerfile: infra/docker/postgres/Dockerfile
+      args:
+        DATABASE: ticketing
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_DB: ticketing_db
+      POSTGRES_USER: seatline_owner
+      POSTGRES_PASSWORD: ${SEATLINE_TICKETING_DB_ADMIN_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_TICKETING_PASSWORD: ${SEATLINE_TICKETING_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_CDC_PASSWORD: ${SEATLINE_CDC_PASSWORD:?Run node scripts/setup-compose.mjs}
+    volumes:
+      - ticketing-data:/var/lib/postgresql/data
+    networks: [ticketing-data]
+
+  discovery-db:
+    <<: *postgres
+    image: seatline/discovery-db:local
+    build:
+      context: .
+      dockerfile: infra/docker/postgres/Dockerfile
+      args:
+        DATABASE: discovery
+    environment:
+      POSTGRES_DB: discovery_db
+      POSTGRES_USER: seatline_owner
+      POSTGRES_PASSWORD: ${SEATLINE_DISCOVERY_DB_ADMIN_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_DISCOVERY_PASSWORD: ${SEATLINE_DISCOVERY_PASSWORD:?Run node scripts/setup-compose.mjs}
+      SEATLINE_PROJECTION_PASSWORD: ${SEATLINE_PROJECTION_PASSWORD:?Run node scripts/setup-compose.mjs}
+    volumes:
+      - discovery-data:/var/lib/postgresql/data
+    networks: [discovery-data]
+
+  kafka:
+    image: apache/kafka:4.1.2
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: ${SEATLINE_KAFKA_CLUSTER_ID:?Run node scripts/setup-compose.mjs}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [cdc]
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    restart: "no"
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic", "ticketing.event-updates", "--partitions", "3", "--replication-factor", "1"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [cdc]
+
+  kafka-connect:
+    image: quay.io/debezium/connect:3.4
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      ticketing-db:
+        condition: service_healthy
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: seatline-connect
+      CONFIG_STORAGE_TOPIC: seatline-connect-configs
+      OFFSET_STORAGE_TOPIC: seatline-connect-offsets
+      STATUS_STORAGE_TOPIC: seatline-connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_REST_ADVERTISED_HOST_NAME: kafka-connect
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: ^SEATLINE_CDC_PASSWORD$$
+      SEATLINE_CDC_PASSWORD: ${SEATLINE_CDC_PASSWORD:?Run node scripts/setup-compose.mjs}
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx768m
+    networks: [cdc, ticketing-data]
+
+  debezium-register:
+    image: seatline/debezium-register:local
+    build:
+      context: .
+      dockerfile: infra/docker/connect/Dockerfile
+    restart: "no"
+    depends_on: [kafka-connect]
+    networks: [cdc]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${SEATLINE_REDIS_PASSWORD:?Run node scripts/setup-compose.mjs}
+    command:
+      - redis-server
+      - --requirepass
+      - ${SEATLINE_REDIS_PASSWORD:?Run node scripts/setup-compose.mjs}
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [cache]
+
+  identity:
+    <<: *http
+    image: seatline/identity:local
+    build: {context: ., dockerfile: services/identity/Dockerfile}
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    environment:
+      PORT: "3001"
+      IDENTITY_DATABASE_URL: postgresql://seatline_identity:${SEATLINE_IDENTITY_PASSWORD:?Run node scripts/setup-compose.mjs}@identity-db:5432/identity_db
+      IDENTITY_JWT_PRIVATE_KEY: ${SEATLINE_JWT_PRIVATE_KEY:?Run node scripts/setup-compose.mjs}
+      IDENTITY_SMTP_HOST: ${IDENTITY_SMTP_HOST:-}
+      IDENTITY_SMTP_PORT: ${IDENTITY_SMTP_PORT:-587}
+      IDENTITY_SMTP_USER: ${IDENTITY_SMTP_USER:-}
+      IDENTITY_SMTP_PASSWORD: ${IDENTITY_SMTP_PASSWORD:-}
+      IDENTITY_SMTP_FROM: ${IDENTITY_SMTP_FROM:-}
+    networks: [api, identity-data, mail-egress]
+
+  ticketing:
+    <<: *http
+    image: seatline/ticketing:local
+    build: {context: ., dockerfile: services/ticketing/Dockerfile}
+    depends_on:
+      ticketing-db:
+        condition: service_healthy
+    environment:
+      PORT: "3002"
+      TICKETING_DATABASE_URL: postgresql://seatline_ticketing:${SEATLINE_TICKETING_PASSWORD:?Run node scripts/setup-compose.mjs}@ticketing-db:5432/ticketing_db
+      TICKETING_JWT_PUBLIC_KEY: ${SEATLINE_JWT_PUBLIC_KEY:?Run node scripts/setup-compose.mjs}
+    networks: [api, ticketing-data]
+
+  projection:
+    image: seatline/projection:local
+    build: {context: ., dockerfile: services/projection/Dockerfile}
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      discovery-db:
+        condition: service_healthy
+    environment:
+      PROJECTION_DATABASE_URL: postgresql://seatline_projection:${SEATLINE_PROJECTION_PASSWORD:?Run node scripts/setup-compose.mjs}@discovery-db:5432/discovery_db
+      PROJECTION_KAFKA_BROKERS: kafka:9092
+      PROJECTION_KAFKA_GROUP_ID: seatline-projection
+    networks: [cdc, discovery-data]
+
+  discovery:
+    <<: *http
+    image: seatline/discovery:local
+    build: {context: ., dockerfile: services/discovery/Dockerfile}
+    depends_on:
+      discovery-db:
+        condition: service_healthy
+    environment:
+      PORT: "3003"
+      DISCOVERY_DATABASE_URL: postgresql://seatline_discovery:${SEATLINE_DISCOVERY_PASSWORD:?Run node scripts/setup-compose.mjs}@discovery-db:5432/discovery_db
+      DISCOVERY_JWT_PUBLIC_KEY: ${SEATLINE_JWT_PUBLIC_KEY:?Run node scripts/setup-compose.mjs}
+      DISCOVERY_REDIS_URL: redis://:${SEATLINE_REDIS_PASSWORD:?Run node scripts/setup-compose.mjs}@redis:6379
+    networks: [api, discovery-data, cache]
+
+  api-gateway:
+    <<: *http
+    image: seatline/api-gateway:local
+    build: {context: ., dockerfile: services/api-gateway/Dockerfile}
+    depends_on:
+      identity:
+        condition: service_healthy
+      ticketing:
+        condition: service_healthy
+      discovery:
+        condition: service_healthy
+    environment:
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: "3000"
+      IDENTITY_UPSTREAM_URL: http://identity:3001
+      TICKETING_UPSTREAM_URL: http://ticketing:3002
+      DISCOVERY_UPSTREAM_URL: http://discovery:3003
+    networks: [edge, api]
+
+  frontend:
+    image: seatline/frontend:local
+    build: {context: ., dockerfile: services/frontend/Dockerfile}
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SEATLINE_PORT:-8088}:8080"
+    networks: [public, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  identity-data:
+  ticketing-data:
+  discovery-data:
+  kafka-data:
+
+networks:
+  public:
+  mail-egress:
+  edge: {internal: true}
+  api: {internal: true}
+  identity-data: {internal: true}
+  ticketing-data: {internal: true}
+  discovery-data: {internal: true}
+  cdc: {internal: true}
+  cache: {internal: true}
