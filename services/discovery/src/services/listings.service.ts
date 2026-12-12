@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DiscoveryDatabase } from '../discovery.database';
-import type { Page } from './listing-options';
+import type { Page, SearchOptions } from './listing-options';
 
 export type EventListing = {
   id: string;
@@ -14,11 +14,19 @@ export type EventListing = {
   listingVersion: number;
 };
 
+function substringPattern(text?: string): string | null {
+  return text === undefined ? null : `%${text.replace(/[!%_]/g, '!$&')}%`;
+}
+
 @Injectable()
 export class ListingsService {
   constructor(@Inject(DiscoveryDatabase) private readonly database: DiscoveryDatabase) {}
 
-  async list({ limit, offset }: Page): Promise<EventListing[]> {
+  list(page: Page): Promise<EventListing[]> {
+    return this.search(page);
+  }
+
+  async search(options: SearchOptions): Promise<EventListing[]> {
     const { rows } = await this.database.query<EventListing>(
       `SELECT event_id AS id, event_code AS code, name, venue, category,
               to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startsAt",
@@ -26,9 +34,18 @@ export class ListingsService {
               source_version::float8 AS "listingVersion"
        FROM public.event_listings
        WHERE deleted_at IS NULL AND starts_at > CURRENT_TIMESTAMP
+         AND ($3::text IS NULL OR lower(name) LIKE lower($3) ESCAPE '!')
+         AND ($4::text IS NULL OR lower(venue) LIKE lower($4) ESCAPE '!')
+         AND ($5::text IS NULL OR lower(category) = lower($5))
+         AND ($6::timestamptz IS NULL OR starts_at >= $6)
+         AND ($7::timestamptz IS NULL OR starts_at <= $7)
+         AND ($8::bigint IS NULL OR ticket_price_paise >= $8)
+         AND ($9::bigint IS NULL OR ticket_price_paise <= $9)
        ORDER BY starts_at, event_id
        LIMIT $1 OFFSET $2`,
-      [limit, offset],
+      [options.limit, options.offset, substringPattern(options.name), substringPattern(options.venue),
+        options.category ?? null, options.startsFrom ?? null, options.startsTo ?? null,
+        options.minPricePaise ?? null, options.maxPricePaise ?? null],
     );
     return rows;
   }
