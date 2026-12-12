@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DiscoveryDatabase } from '../discovery.database';
+import { ListingCache } from './listing-cache';
 import type { Page, SearchOptions } from './listing-options';
 
 export type EventListing = {
@@ -20,10 +21,23 @@ function substringPattern(text?: string): string | null {
 
 @Injectable()
 export class ListingsService {
-  constructor(@Inject(DiscoveryDatabase) private readonly database: DiscoveryDatabase) {}
+  constructor(
+    @Inject(DiscoveryDatabase) private readonly database: DiscoveryDatabase,
+    @Inject(ListingCache) private readonly cache: Pick<ListingCache, 'read' | 'write'>,
+  ) {}
 
-  list(page: Page): Promise<EventListing[]> {
-    return this.search(page);
+  async list(page: Page): Promise<EventListing[]> {
+    const key = `seatline:discovery:v1:upcoming:${page.limit}:${page.offset}`;
+    const cached = await this.cache.read(key).catch(() => null);
+    if (cached?.every((listing) => listing && Date.parse(listing.startsAt) > Date.now())) return cached;
+
+    const listings = await this.search(page);
+    const secondsUntilFirstStart = listings.length
+      ? Math.floor((Date.parse(listings[0].startsAt) - Date.now()) / 1000)
+      : 15;
+    const ttl = Math.min(15, secondsUntilFirstStart);
+    if (ttl > 0) await this.cache.write(key, listings, ttl).catch(() => undefined);
+    return listings;
   }
 
   async search(options: SearchOptions): Promise<EventListing[]> {
