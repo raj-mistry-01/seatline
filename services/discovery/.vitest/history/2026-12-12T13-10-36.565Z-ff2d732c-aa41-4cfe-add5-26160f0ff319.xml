@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="12" failures="0" errors="0" time="1.0474266">
+    <testsuite name="test/unit/app.module.test.ts" timestamp="2026-12-12T13:10:42.256Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.032144">
+        <testcase classname="test/unit/app.module.test.ts" name="Discovery can initialize its NestJS module" time="0.029363">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/unit/listing-cache.test.ts" timestamp="2026-12-12T13:10:42.259Z" hostname="Raj" tests="3" failures="0" errors="0" skipped="0" time="0.0140669">
+        <testcase classname="test/unit/listing-cache.test.ts" name="caches the first read and uses Redis for a repeated page until expiry" time="0.0084398">
+        </testcase>
+        <testcase classname="test/unit/listing-cache.test.ts" name="falls back to PostgreSQL if Redis reads or writes fail" time="0.0014458">
+        </testcase>
+        <testcase classname="test/unit/listing-cache.test.ts" name="refreshes cached results if a listed event has already started" time="0.0010836">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/integration/events.test.ts" timestamp="2026-12-12T13:10:42.262Z" hostname="Raj" tests="7" failures="0" errors="0" skipped="0" time="0.9169285">
+        <testcase classname="test/integration/events.test.ts" name="requires a valid Identity token to list events" time="0.0707398">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="lists upcoming and non-deleted events in start order, including sold-out listings" time="0.0233505">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="combines text, category, price, and date filters in authenticated search" time="0.0343042">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="returns one authenticated upcoming listing and hides past, deleted, and unknown events" time="0.0335805">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="rejects invalid or reversed search ranges" time="0.0098201">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="requires an Identity token for GraphQL queries" time="0.0382556">
+        </testcase>
+        <testcase classname="test/integration/events.test.ts" name="GraphQL listing and filtered search return the same results as REST" time="0.1113812">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/integration/postgres.test.ts" timestamp="2026-12-12T13:10:42.268Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.0842872">
+        <testcase classname="test/integration/postgres.test.ts" name="Discovery reads projected listings from discovery_test in a read-only session" time="0.0816214">
+        </testcase>
+    </testsuite>
+</testsuites>

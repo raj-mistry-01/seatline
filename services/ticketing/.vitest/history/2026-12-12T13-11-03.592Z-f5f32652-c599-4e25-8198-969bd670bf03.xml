@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="12" failures="0" errors="0" time="1.5233655">
+    <testsuite name="test/integration/event-management.test.ts" timestamp="2026-12-12T13:11:08.627Z" hostname="Raj" tests="10" failures="0" errors="0" skipped="0" time="1.39539">
+        <testcase classname="test/integration/event-management.test.ts" name="returns 401 for invalid bearer tokens without creating an event" time="0.1336644">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="returns 403 for a valid attendee token without creating an event" time="0.01006">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="creates the event and its outbox record for a valid admin token" time="0.0670877">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="lists matching events directly from Ticketing with admin access and cancellation status" time="0.0735499">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="rejects duplicate event codes on create and update without changing the listing" time="0.2106616">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="updates event details and adds seats without losing concurrent additions" time="0.1520025">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="deletes an event and preserves booking history while cancelling confirmed bookings" time="0.0832357">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="allows only one attendee to book the last ticket and writes one availability update" time="0.0374119">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="returns the original booking for concurrent retries and rejects a changed ticket count" time="0.0454053">
+        </testcase>
+        <testcase classname="test/integration/event-management.test.ts" name="shows only the caller’s bookings and restores tickets exactly once when cancellation races" time="0.0592578">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/integration/postgres.test.ts" timestamp="2026-12-12T13:11:08.636Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.0940346">
+        <testcase classname="test/integration/postgres.test.ts" name="Ticketing can query its isolated PostgreSQL database and schema" time="0.0911527">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/unit/app.module.test.ts" timestamp="2026-12-12T13:11:08.638Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.0339409">
+        <testcase classname="test/unit/app.module.test.ts" name="Ticketing can initialize its NestJS module" time="0.031255">
+        </testcase>
+    </testsuite>
+</testsuites>

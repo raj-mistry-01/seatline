@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="12" failures="0" errors="0" time="14.3636581">
+    <testsuite name="test/integration/auth.test.ts" timestamp="2026-12-12T13:11:00.996Z" hostname="Raj" tests="10" failures="0" errors="0" skipped="0" time="14.2361964">
+        <testcase classname="test/integration/auth.test.ts" name="registers a new attendee and stores a password hash" time="0.7864706">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="rejects invalid registration input without creating a user" time="0.0085611">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="rejects invalid registration input without creating a user" time="0.0066666">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="allows only one concurrent registration per email, regardless of case" time="0.7882283">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="signs in with correct credentials and issues a verifiable access token" time="0.7032918">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="returns the same unauthorized response for wrong passwords and unknown accounts" time="0.7333932">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="limits account settings to the signed-in attendee and requires the current password" time="7.2102255">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="creates exactly one admin when two requests redeem the same invitation" time="0.7698742">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="rejects an expired invitation without creating an account" time="0.6565299">
+        </testcase>
+        <testcase classname="test/integration/auth.test.ts" name="locks the invitation after the fifth wrong code" time="1.3028745">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/integration/postgres.test.ts" timestamp="2026-12-12T13:11:01.006Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.0957476">
+        <testcase classname="test/integration/postgres.test.ts" name="Identity can query its isolated PostgreSQL test database" time="0.0927485">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/unit/app.module.test.ts" timestamp="2026-12-12T13:11:01.007Z" hostname="Raj" tests="1" failures="0" errors="0" skipped="0" time="0.0317141">
+        <testcase classname="test/unit/app.module.test.ts" name="Identity can initialize its NestJS module" time="0.0290541">
+        </testcase>
+    </testsuite>
+</testsuites>

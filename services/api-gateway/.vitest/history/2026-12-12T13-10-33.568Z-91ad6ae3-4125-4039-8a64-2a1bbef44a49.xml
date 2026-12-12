@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="22" failures="0" errors="0" time="0.7324358">
+    <testsuite name="test/integration/gateway.test.ts" timestamp="2026-12-12T13:10:36.204Z" hostname="Raj" tests="22" failures="0" errors="0" skipped="0" time="0.7324358">
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/auth/register to identity" time="0.0555075">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/auth/login to identity" time="0.011397">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/auth/admin-invitations to identity" time="0.0072019">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/auth/register/admin to identity" time="0.0055493">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/auth/me to identity" time="0.0068599">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes PATCH /api/auth/me to identity" time="0.0047017">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/events?limit=10 to discovery" time="0.0069681">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/events/manage?q=music&amp;offset=12 to ticketing" time="0.0059184">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/events/search?name=live%20music&amp;minPricePaise=100 to discovery" time="0.0093615">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/events/5ee1f958-7ce0-4b76-a9e2-960775e9923e to discovery" time="0.0074395">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /graphql to discovery" time="0.0049915">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/events to ticketing" time="0.0053739">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes PUT /api/events/5ee1f958-7ce0-4b76-a9e2-960775e9923e to ticketing" time="0.0043629">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/events/5ee1f958-7ce0-4b76-a9e2-960775e9923e/add-seats to ticketing" time="0.0030478">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/events/5ee1f958-7ce0-4b76-a9e2-960775e9923e/book to ticketing" time="0.0045001">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/bookings/me to ticketing" time="0.0029743">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes GET /api/bookings/me/notifications to ticketing" time="0.0036654">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="routes POST /api/bookings/5ee1f958-7ce0-4b76-a9e2-960775e9923e/cancel to ticketing" time="0.0030409">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="streams the original request body and passes through authorization, idempotency, and cache headers" time="0.0145035">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="relays an empty 204 response on event deletion" time="0.0033844">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="returns 404 for routes outside the API allowlist" time="0.0030485">
+        </testcase>
+        <testcase classname="test/integration/gateway.test.ts" name="returns 502 for a disconnected upstream and 504 for a timed-out upstream" time="0.5088162">
+        </testcase>
+    </testsuite>
+</testsuites>

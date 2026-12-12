@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="13" failures="0" errors="0" time="0.1674728">
+    <testsuite name="test/integration/listing-projection.test.ts" timestamp="2026-12-12T13:11:03.255Z" hostname="Raj" tests="3" failures="0" errors="0" skipped="0" time="0.1381107">
+        <testcase classname="test/integration/listing-projection.test.ts" name="creates a listing and applies a newer Ticketing snapshot" time="0.0234909">
+        </testcase>
+        <testcase classname="test/integration/listing-projection.test.ts" name="ignores duplicate and older snapshots without changing the listing" time="0.0087017">
+        </testcase>
+        <testcase classname="test/integration/listing-projection.test.ts" name="keeps a deletion marker when it arrives before the older snapshot" time="0.0067676">
+        </testcase>
+    </testsuite>
+    <testsuite name="test/unit/debezium-record.test.ts" timestamp="2026-12-12T13:11:03.261Z" hostname="Raj" tests="10" failures="0" errors="0" skipped="0" time="0.0293621">
+        <testcase classname="test/unit/debezium-record.test.ts" name="decodes a Ticketing snapshot and a deletion marker from Debezium" time="0.0073899">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;missing headers&apos;" time="0.0032168">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;malformed JSON&apos;" time="0.0008521">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;mismatched key&apos;" time="0.0011364">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;invalid version&apos;" time="0.0009012">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;invalid inventory&apos;" time="0.0007406">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="rejects a record with &apos;invalid delete&apos;" time="0.0010619">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="commits the next offset only after a record is applied" time="0.0056709">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="commits the next offset only after a record is ignored" time="0.0020229">
+        </testcase>
+        <testcase classname="test/unit/debezium-record.test.ts" name="leaves the offset uncommitted when PostgreSQL rejects a write" time="0.0022191">
+        </testcase>
+    </testsuite>
+</testsuites>
