@@ -29,7 +29,7 @@ The worker resumes from the group's committed offsets. A new group starts at the
 
 Projection commits the next offset after PostgreSQL accepts a write or ignores an older version. A malformed record or failed write leaves its offset uncommitted. Check the worker log for the topic, partition, and offset. Press Ctrl+C to stop the worker.
 
-## Remaining verification
+## Verify the complete flow
 
-1. Create, update, and delete an event through Ticketing with Kafka Connect running. Confirm the Discovery row reflects each change and the deletion marker retains the last version.
-2. Restart Projection with the same group and verify it resumes from the committed offsets. Review the workspace test results and merge `feature/projection` into `main`.
+1. Create an event, add seats, and delete it through Ticketing with Kafka Connect running. Check that `discovery_db.event_listings` advances through the listing versions and retains a deletion marker.
+2. Stop Projection, change a second demo event, then restart Projection with the same consumer group. Verify that the missed change reaches the read model and the committed offset advances.
