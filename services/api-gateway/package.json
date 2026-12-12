@@ -1,0 +1,17 @@
+{
+  "name": "@seatline/api-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env.local dist/main.js",
+    "test": "node ../../scripts/test-report.mjs",
+    "test:report": "npm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
+  }
+}
