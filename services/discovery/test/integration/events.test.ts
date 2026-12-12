@@ -106,3 +106,30 @@ test('rejects invalid or reversed search ranges', async () => {
   expect((await get('/search?minPricePaise=80000&maxPricePaise=40000', access)).status).toBe(400);
   expect((await get('/search?startsFrom=2030-02-30', access)).status).toBe(400);
 });
+
+function graphql(query: string, accessToken?: string) {
+  return fetch(`${baseUrl}/graphql`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+    body: JSON.stringify({ query }),
+  });
+}
+
+test('requires an Identity token for GraphQL queries', async () => {
+  const response = await graphql('{ events { id } }');
+  expect(await response.json()).toMatchObject({ errors: [{ message: 'A valid bearer access token is required.' }] });
+});
+
+test('GraphQL listing and filtered search return the same results as REST', async () => {
+  const access = token();
+  const fields = 'id code name venue category startsAt ticketPricePaise availableSeats listingVersion';
+  const upcoming = await (await get('?limit=10', access)).json();
+  const matching = await (await get('/search?name=morning&minPricePaise=80000', access)).json();
+  const response = await graphql(`{
+    events(limit: 10) { ${fields} }
+    searchEvents(name: "morning", minPricePaise: 80000) { ${fields} }
+  }`, access);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { events: upcoming, searchEvents: matching } });
+});
