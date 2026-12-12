@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool, QueryResult, QueryResultRow } from 'pg';
+import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 
 @Injectable()
 export class TicketingDatabase implements OnModuleInit, OnModuleDestroy {
@@ -7,10 +7,18 @@ export class TicketingDatabase implements OnModuleInit, OnModuleDestroy {
   private pool?: Pool;
 
   query<Row extends QueryResultRow>(sql: string, parameters: unknown[]): Promise<QueryResult<Row>> {
+    return this.connectedPool.query<Row>(sql, parameters);
+  }
+
+  connect(): Promise<PoolClient> {
+    return this.connectedPool.connect();
+  }
+
+  private get connectedPool(): Pool {
     if (!this.pool) {
       throw new Error('Ticketing database is unavailable.');
     }
-    return this.pool.query<Row>(sql, parameters);
+    return this.pool;
   }
 
   async onModuleInit(): Promise<void> {

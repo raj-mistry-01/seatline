@@ -40,3 +40,15 @@ Send `POST /api/events` with an admin access token in the `Authorization: Bearer
 ```
 
 Success returns `201` with the created event, including its ID and listing version. A missing, invalid, or expired token returns `401`, an attendee token returns `403`, and a duplicate event code returns `409`.
+
+## Manage events
+
+All three operations require an admin token.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `PUT /api/events/:id` | Replaces `code`, `name`, `venue`, `category`, `startsAt`, and `ticketPricePaise`. Returns the updated listing with its current seat inventory. Duplicate codes return `409`. |
+| `POST /api/events/:id/add-seats` | Accepts a positive integer in `seats` and returns the listing with its updated availability. |
+| `DELETE /api/events/:id` | Archives the event, cancels confirmed bookings with reason `event_cancelled`, and preserves booking history. Returns `204`. |
+
+An unknown or archived event returns `404` for these operations. Each successful change increases the listing version and writes an outbox record. Event deletion writes the removal record and cancels confirmed bookings in the same transaction.

@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, Inject, Post, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException, Body, Controller, Delete, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, UseGuards,
+} from '@nestjs/common';
 import { AdminGuard } from '../auth/admin.guard';
 import { EventsService } from '../services/events.service';
 
@@ -33,21 +35,48 @@ function eventStart(value: unknown): string {
   throw new BadRequestException('startsAt must be a valid ISO 8601 timestamp with a time zone.');
 }
 
+function eventDetails(body: Record<string, unknown> | undefined) {
+  return {
+    code: requiredText(body?.code, 'code'),
+    name: requiredText(body?.name, 'name'),
+    venue: requiredText(body?.venue, 'venue'),
+    category: requiredText(body?.category, 'category'),
+    startsAt: eventStart(body?.startsAt),
+    ticketPricePaise: nonnegativeInteger(body?.ticketPricePaise, 'ticketPricePaise', Number.MAX_SAFE_INTEGER),
+  };
+}
+
 @Controller('api/events')
+@UseGuards(AdminGuard)
 export class EventsController {
   constructor(@Inject(EventsService) private readonly events: EventsService) {}
 
   @Post()
-  @UseGuards(AdminGuard)
   create(@Body() body: Record<string, unknown> | undefined) {
     return this.events.create({
-      code: requiredText(body?.code, 'code'),
-      name: requiredText(body?.name, 'name'),
-      venue: requiredText(body?.venue, 'venue'),
-      category: requiredText(body?.category, 'category'),
-      startsAt: eventStart(body?.startsAt),
-      ticketPricePaise: nonnegativeInteger(body?.ticketPricePaise, 'ticketPricePaise', Number.MAX_SAFE_INTEGER),
+      ...eventDetails(body),
       availableSeats: nonnegativeInteger(body?.availableSeats, 'availableSeats', maximumSeatCount),
     });
+  }
+
+  @Put(':id')
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown> | undefined) {
+    return this.events.update(id, eventDetails(body));
+  }
+
+  @Post(':id/add-seats')
+  @HttpCode(200)
+  addSeats(@Param('id', ParseUUIDPipe) id: string, @Body() body: Record<string, unknown> | undefined) {
+    const seats = nonnegativeInteger(body?.seats, 'seats', maximumSeatCount);
+    if (seats === 0) {
+      throw new BadRequestException('seats must be greater than zero.');
+    }
+    return this.events.addSeats(id, seats);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  delete(@Param('id', ParseUUIDPipe) id: string) {
+    return this.events.delete(id);
   }
 }
