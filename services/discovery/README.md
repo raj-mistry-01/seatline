@@ -26,9 +26,11 @@ Set the following variables in the shell or in the indicated Git-ignored files:
 | File | Setting | Database |
 | --- | --- | --- |
 | `services/discovery/.env.local` | `DISCOVERY_DATABASE_URL` | `discovery_db` with the read-only login |
+| `services/discovery/.env.local` | `DISCOVERY_JWT_PUBLIC_KEY` | Identity's RSA public key in SPKI DER format, Base64-encoded |
+| `services/discovery/.env.local` | `DISCOVERY_REDIS_URL` | Optional Redis URL, such as `redis://127.0.0.1:6379` |
 | `services/discovery/.env.test.local` | `DISCOVERY_TEST_DATABASE_URL` | `discovery_test` |
 
-Both settings accept a PostgreSQL URL such as `postgresql://USER:PASSWORD@127.0.0.1:5432/discovery_db`. Projection keeps its own database connection for writes.
+The database settings accept a PostgreSQL URL such as `postgresql://USER:PASSWORD@127.0.0.1:5432/discovery_db`. Projection keeps its own database connection for writes.
 
 From the repo root:
 
@@ -40,3 +42,16 @@ npm start -w @seatline/discovery
 ```
 
 Discovery listens on port `3003` by default. Its JUnit reports are saved under `services/discovery/.vitest/`.
+
+## Query listings
+
+Send an Identity access token in the `Authorization: Bearer` header for both interfaces.
+
+| REST | GraphQL at `POST /graphql` | Behavior |
+| --- | --- | --- |
+| `GET /api/events` | `events(limit, offset)` | Upcoming, non-deleted events ordered by start time and ID. |
+| `GET /api/events/search` | `searchEvents(...)` | Supports `name`, `venue`, `category`, `startsFrom`, `startsTo`, `minPricePaise`, and `maxPricePaise`. Filters combine with AND. |
+
+Both queries default to `limit=50` and `offset=0`, with a maximum limit of `100`. Name and venue are case-insensitive substring searches, and category is a case-insensitive exact match. Date and price ranges are inclusive. A date without a time uses the UTC day boundary. Prices are in paise.
+
+When Redis is configured, the upcoming-list query caches pages for up to 15 seconds and reads PostgreSQL if Redis is unavailable. Search queries read PostgreSQL. Cache expiry is in addition to any delay in Projection applying the latest Ticketing change.
