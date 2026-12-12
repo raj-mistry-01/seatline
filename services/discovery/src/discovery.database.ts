@@ -1,10 +1,15 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, QueryResultRow } from 'pg';
 
 @Injectable()
 export class DiscoveryDatabase implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DiscoveryDatabase.name);
   private pool?: Pool;
+
+  query<Row extends QueryResultRow>(sql: string, parameters: unknown[]) {
+    if (!this.pool) throw new Error('Discovery database is unavailable.');
+    return this.pool.query<Row>(sql, parameters);
+  }
 
   async onModuleInit(): Promise<void> {
     const connectionString = process.env.DISCOVERY_DATABASE_URL;
