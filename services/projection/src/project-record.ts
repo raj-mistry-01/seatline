@@ -1,10 +1,11 @@
-import type { DebeziumRecord } from './debezium-record';
+import { decodeDebeziumRecord, type DebeziumRecord } from './debezium-record';
 import type { ListingProjection } from './listing-projection';
 
 export async function projectRecord(
-  _record: DebeziumRecord & { offset: string },
-  _projection: Pick<ListingProjection, 'apply'>,
-  _commitOffset: (nextOffset: string) => Promise<void>,
+  record: DebeziumRecord & { offset: string },
+  projection: Pick<ListingProjection, 'apply'>,
+  commitOffset: (nextOffset: string) => Promise<void>,
 ): Promise<void> {
-  throw new Error('Kafka record processing is not implemented yet.');
+  await projection.apply(decodeDebeziumRecord(record));
+  await commitOffset((BigInt(record.offset) + 1n).toString());
 }

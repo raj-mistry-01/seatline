@@ -4,10 +4,13 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "start": "node --env-file-if-exists=.env.local dist/main.js",
     "test": "node ../../scripts/test-report.mjs",
+    "test:unit": "vitest run test/unit",
     "test:report": "npm run test"
   },
   "dependencies": {
+    "kafkajs": "^2.2.4",
     "pg": "^8.16.0"
   },
   "devDependencies": {

@@ -6,12 +6,30 @@ Projection maintains `event_listings` in Discovery PostgreSQL from Ticketing's K
 
 Apply the Discovery schema from `feature/db-scripts` to `discovery_test`. Set `PROJECTION_TEST_DATABASE_URL` in `services/projection/.env.test.local` or in the shell. The local file is ignored by Git.
 
-From the repo root, run `npm test -w @seatline/projection`. The tests cover new listings, newer versions, duplicate and older snapshots, and a deletion marker arriving before its listing.
+From the repo root, run `npm test -w @seatline/projection`. The tests cover listing writes, version ordering, deletion markers, Debezium record validation, and when to commit a Kafka offset.
 
-## Completion plan
+## Run the local Kafka worker
 
-1. **Apply changes in PostgreSQL.** Insert or update the listing only when the incoming version is newer. Retain deletion markers so older messages cannot bring a deleted event back.
-2. **Validate Kafka records.** Test the actual Debezium key, headers, and JSON payload. Check that the key matches the event ID and that the listing version and fields are valid before writing.
-3. **Run the Kafka worker.** Configure the broker, consumer group, and `discovery_db` connection. Commit the next offset for the partition after the database write succeeds, including when a replay is safely ignored. Keep failed records uncommitted and handle shutdown cleanly.
-4. **Verify end to end.** Create an event, add seats, and delete it through Ticketing. Check the corresponding Discovery rows and versions. Restart the worker and verify that replay leaves the latest state intact.
-5. **Run the workspace suites and merge.** Verify the build and JUnit reports, document local startup, and merge `feature/projection` into `main`.
+Start PostgreSQL and Kafka. Apply the Discovery schema to `discovery_db` and set the following in the Git-ignored `services/projection/.env.local` or in the shell:
+
+```dotenv
+PROJECTION_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:5432/discovery_db
+PROJECTION_KAFKA_BROKERS=localhost:9092
+PROJECTION_KAFKA_GROUP_ID=seatline-projection
+```
+
+From the repo root:
+
+```powershell
+npm run build -w @seatline/projection
+npm start -w @seatline/projection
+```
+
+The worker resumes from the group's committed offsets. A new group starts at the earliest retained record. Kafka and PostgreSQL are enough to replay retained records. Start Kafka Connect and Ticketing for fresh writes. See the [Ticketing CDC setup](../../infra/cdc/ticketing/README.md).
+
+Projection commits the next offset after PostgreSQL accepts a write or ignores an older version. A malformed record or failed write leaves its offset uncommitted. Check the worker log for the topic, partition, and offset. Press Ctrl+C to stop the worker.
+
+## Remaining verification
+
+1. Create, update, and delete an event through Ticketing with Kafka Connect running. Confirm the Discovery row reflects each change and the deletion marker retains the last version.
+2. Restart Projection with the same group and verify it resumes from the committed offsets. Review the workspace test results and merge `feature/projection` into `main`.
