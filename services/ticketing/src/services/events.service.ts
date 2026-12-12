@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseError } from 'pg';
-import { TicketingDatabase } from '../ticketing.database';
+import { inTicketingTransaction, TicketingDatabase } from '../ticketing.database';
+import { eventListingPayload } from './event-listing-payload';
 
 type EventDetails = {
   code: string;
@@ -60,10 +61,8 @@ export class EventsService {
     }
   }
 
-  async delete(id: string): Promise<void> {
-    const client = await this.database.connect();
-    try {
-      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+  delete(id: string): Promise<void> {
+    return inTicketingTransaction(this.database, async (client) => {
       const { rowCount } = await client.query(
         `WITH removed AS (
            UPDATE events
@@ -87,13 +86,7 @@ export class EventsService {
          WHERE event_id = $1 AND status = 'confirmed'`,
         [id],
       );
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   private async writeListingChange(
@@ -105,12 +98,7 @@ export class EventsService {
       const { rows: [change] } = await this.database.query<{ payload: EventListing }>(
         `WITH changed AS (${mutation})
          INSERT INTO outbox_events (aggregate_id, event_type, payload)
-         SELECT id, $1, jsonb_build_object(
-           'id', id, 'code', code, 'name', name, 'venue', venue, 'category', category,
-           'startsAt', to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-           'ticketPricePaise', ticket_price_paise,
-           'availableSeats', available_seats, 'listingVersion', listing_version
-         ) FROM changed
+         SELECT id, $1, ${eventListingPayload} FROM changed
          RETURNING payload`,
         [eventType, ...parameters],
       );

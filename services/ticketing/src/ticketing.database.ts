@@ -53,3 +53,26 @@ export class TicketingDatabase implements OnModuleInit, OnModuleDestroy {
     await pool?.end();
   }
 }
+
+export async function inTicketingTransaction<T>(
+  database: Pick<TicketingDatabase, 'connect'>,
+  operation: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await database.connect();
+  let discardClient = false;
+  try {
+    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    const result = await operation(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      discardClient = true;
+    }
+    throw error;
+  } finally {
+    client.release(discardClient);
+  }
+}

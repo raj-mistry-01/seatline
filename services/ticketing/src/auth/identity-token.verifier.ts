@@ -16,6 +16,14 @@ export class IdentityTokenVerifier {
 
   constructor(@Inject(JwtService) private readonly jwt: JwtService) {}
 
+  verifyBearer(authorization?: string) {
+    const match = /^Bearer +([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/iu.exec(authorization ?? '');
+    if (!match) {
+      throw new UnauthorizedException('A valid bearer access token is required.');
+    }
+    return this.verify(match[1]);
+  }
+
   async verify(token: string) {
     const publicKey = this.publicKey ??= this.loadPublicKey();
     let claims: IdentityClaims;

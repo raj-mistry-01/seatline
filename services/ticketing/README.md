@@ -52,3 +52,13 @@ All three operations require an admin token.
 | `DELETE /api/events/:id` | Archives the event, cancels confirmed bookings with reason `event_cancelled`, and preserves booking history. Returns `204`. |
 
 An unknown or archived event returns `404` for these operations. Each successful change increases the listing version and writes an outbox record. Event deletion writes the removal record and cancels confirmed bookings in the same transaction.
+
+## Book and cancel tickets
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/events/:id/book` | Attendees send `{ "tickets": 2 }` and an `Idempotency-Key` header. Success returns `201` with the booking. Reuse the same key to retry the same request. Reusing the key with another event or quantity returns `409`. |
+| `GET /api/bookings/me` | Returns the signed-in user's bookings newest first, including cancelled bookings, event name, start time, and `canCancel`. |
+| `POST /api/bookings/:id/cancel` | The attendee who booked can cancel before the event starts. Returns `200` with the cancelled booking. A missing or unowned booking returns `404`. A repeat or ineligible cancellation returns `409`. |
+
+Bookings store the total in paise at the time of booking. The booking, inventory change, and outbox record commit together. A booking that cannot proceed because the event has started or too few seats remain returns `409`.
