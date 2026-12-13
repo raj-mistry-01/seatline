@@ -2,6 +2,71 @@
 
 Seatline is an event ticket booking app with an attendee catalog, an admin dashboard, and a Kafka-backed Discovery read model.
 
+## Tech Stack
+
+| Area | Technologies |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, CSS |
+| Backend | Node.js and TypeScript, NestJS for Identity, Ticketing, and Discovery, and a Node.js HTTP gateway |
+| APIs | REST and GraphQL for Discovery, REST for Identity and Ticketing |
+| Data | PostgreSQL for service data and Redis for the Discovery cache |
+| Event pipeline | Apache Kafka, Kafka Connect, Debezium, and a KafkaJS projection worker |
+| Testing and CI | Vitest, Docker Compose smoke tests, GitHub Actions, and Trivy |
+| Deployment | Docker Compose, GitHub Container Registry, Nginx, and Google Compute Engine |
+
+## Demo Screenshots
+
+### Account registration
+
+![Seatline account registration form](demo/ss/singup.png)
+
+### Admin dashboard and event creation
+
+![Admin dashboard with event listings, ticket counts, and management actions](demo/ss/admin_ui.png)
+
+![Create event form with venue, date, price, and ticket availability fields](demo/ss/create_event.png)
+
+### Attendee discovery and booking
+
+![Attendee event search filters and upcoming event listings](demo/ss/attende_ui.png)
+
+![Event details showing price, availability, and ticket quantity](demo/ss/book_ticket.png)
+
+### Booking history and cancellation notices
+
+![My Bookings with confirmed tickets, totals, and cancellation controls](demo/ss/my_bookings.png)
+
+![In-app notification that an organiser cancelled an event](demo/ss/app_notification.png)
+
+### Account management
+
+![My Account with email and password settings](demo/ss/profile_manage.png)
+
+## Architecture
+
+![Seatline architecture diagram](docs/hld/component.png)
+
+### Distributed Systems
+
+- **Microservice boundaries.** Identity manages accounts and tokens. Ticketing owns events, bookings, and inventory. Discovery serves event queries, and Projection updates its read model from Kafka. The API Gateway gives clients one entry point.
+- **Independent deployment.** Each service has its own package and Docker image. A service can be redeployed independently when its API, event, and database contracts remain compatible. The demo uses a single release tag for the full stack.
+- **Scalability.** Discovery queries can scale separately from booking writes. Redis reduces repeat reads for upcoming listings, and Kafka partitions let Projection process work in parallel across consumers. The demo runs on one VM with one Kafka broker.
+- **SOLID principles.** Controllers handle HTTP, services implement business rules, and database access stays in dedicated providers. Dependency injection lets tests substitute collaborators such as Discovery's cache.
+
+## Database Design
+
+### Identity
+
+![Identity database schema](docs/db/users_db.png)
+
+### Ticketing
+
+![Ticketing database schema](docs/db/ticketing_db.png)
+
+### Discovery
+
+![Discovery database schema](docs/db/events_listing_db.png)
+
 ## Run with Docker Compose
 
 Install Docker with the Compose plugin and use a Linux container engine. From the repository root, run:
@@ -51,4 +116,40 @@ Only Nginx publishes a host port, bound to loopback. The Gateway reaches applica
 
 ## Tests
 
-Run `npm ci` and `npm test` from the repository root for the existing workspace test suites. Integration tests use dedicated test databases. See the [testing workflow](docs/testing/tdd-workflow.md) and the service READMEs for test database configuration.
+Seatline uses **Vitest** for unit and integration tests. Each service owns its suite, and `npm test` runs all workspace suites from the repository root. Integration tests run against dedicated PostgreSQL databases initialized from the project's SQL scripts.
+
+For changes such as role checks, the last-ticket race, and booking retries, we followed **Red → Green → Refactor**:
+
+1. **Red.** Write a test for the expected behavior and check that it fails for the intended reason.
+2. **Green.** Implement the smallest change that makes the test pass, then run the service suite.
+3. **Refactor.** Improve the code or tests where needed, then rerun the suite to verify the behavior.
+
+Run `npm ci` to install dependencies, then `npm test` for all suites or `npm test -w @seatline/ticketing` for Ticketing alone. Vitest writes JUnit XML, and GitHub Actions uploads the reports even when tests fail. See the [testing workflow](docs/testing/tdd-workflow.md) for local database setup.
+
+## Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs on pull requests targeting `main` and pushes to `main`. It builds the workspaces, runs Vitest against fresh PostgreSQL databases, and uploads JUnit reports.
+
+A Compose smoke test creates an event, finds it in attendee search, and checks that booking and cancellation update availability. On a successful push to `main`, CI publishes the tested images to private GitHub Container Registry (GHCR) packages tagged with the commit SHA.
+
+### Security checks in CI
+
+- **Trivy** scans the repository for secrets, vulnerable dependencies, and configuration issues. It also scans the built images for vulnerabilities. Detected secrets fail CI. High and critical vulnerability and configuration findings are reported for review.
+- **Workflow permissions** default to read-only repository access. Only the Compose job gets package-write access, and its publish step runs on successful pushes to `main`. GitHub Actions are pinned to commit SHAs, and the Trivy image is pinned to a digest.
+- **Test credentials** are scoped to disposable environments. The Compose smoke test generates fresh database passwords and signing keys. Local and deployment credentials are kept in Git-ignored environment files.
+
+## Google Cloud demo deployment
+
+I first rehearsed the deployment locally, then ran the same published `linux/amd64` images on a Google Compute Engine `e2-standard-2` VM with Ubuntu 24.04 LTS, 8 GB RAM, and a 40 GB persistent boot disk.
+
+On the VM, Docker Compose combined [compose.yaml](compose.yaml) with [compose.deploy.yaml](compose.deploy.yaml). I set `SEATLINE_IMAGE_TAG` to the published commit SHA, signed in to GHCR with a read-only package token, and generated fresh VM credentials. Compose pulled the images and started the stack with `--no-build`. A Cloudflare Quick Tunnel forwarded a temporary HTTPS URL to the frontend on the VM's loopback port `8088`. I stopped the VM after recording the demo.
+
+## My AI Usage
+
+I used **OpenAI Codex** as a coding collaborator. I reviewed the architecture and tested the admin and attendee flows in the browser.
+
+- **Requirements and architecture.** I used Codex to turn the assessment into user flows, requirements, and edge cases. We discussed separating Ticketing writes from Discovery reads, publishing changes through a PostgreSQL outbox with Debezium and Kafka, and using Redis to cache upcoming listings.
+- **Test-driven development.** I used Codex to write Vitest integration tests before implementing selected features in Identity, Ticketing, and Discovery. Those tests cover role enforcement, two people competing for the last ticket, retries with the same idempotency key, and repeat cancellations.
+- **Implementation and delivery.** Codex helped build the React and TypeScript UI, containerize the stack, and set up GitHub Actions with Trivy, a Compose smoke test, and private image publishing to GHCR. I rehearsed the deployment locally and tested the demo on Google Cloud.
+
+Writing down the booking edge cases early helped me decide what PostgreSQL had to guarantee. Ticketing uses transactions and row locks to protect inventory, and a unique idempotency key per user keeps retries from creating duplicate bookings. The smoke test checks that bookings and cancellations update availability in attendee search.
