@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 jobs:
   build-and-test:
     name: Build and test
@@ -82,8 +85,6 @@ jobs:
     name: Trivy security scan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
     steps:
       - name: Check out the repository
@@ -100,3 +101,105 @@ jobs:
         run: |
           docker run --rm --volume "$GITHUB_WORKSPACE:/workspace:ro" "$TRIVY_IMAGE" \
             fs --scanners secret --exit-code 1 /workspace
+
+  compose:
+    name: Build and verify Docker Compose stack
+    needs: [build-and-test, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMPOSE_PROJECT_NAME: seatline-ci
+      SEATLINE_PORT: '8088'
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Generate disposable Compose credentials
+        run: node scripts/setup-compose.mjs
+
+      - name: Build Compose images
+        run: docker compose --env-file .env.docker build
+
+      - name: List images built by Compose
+        shell: bash
+        run: |
+          docker compose --env-file .env.docker config --format json |
+            jq -er '.services | to_entries[] | select(.value | has("build")) | [.key, .value.image] | @tsv' \
+              > "$RUNNER_TEMP/seatline-images.tsv"
+
+      - name: Scan built images with Trivy
+        shell: bash
+        run: |
+          scan_dir="$RUNNER_TEMP/trivy"
+          mkdir -p "$scan_dir/cache"
+          trap 'rm -f "$scan_dir/image.tar"' EXIT
+          while IFS=$'\t' read -r service image; do
+            echo "Scanning $image"
+            docker image save --output "$scan_dir/image.tar" "$image"
+            docker run --rm \
+              --volume "$scan_dir/image.tar:/image.tar:ro" \
+              --volume "$scan_dir/cache:/root/.cache/trivy" \
+              "$TRIVY_IMAGE" image --input /image.tar --scanners vuln \
+              --severity HIGH,CRITICAL --exit-code 0 --no-progress
+            rm -f "$scan_dir/image.tar"
+          done < "$RUNNER_TEMP/seatline-images.tsv"
+
+      - name: Start Compose stack and wait for Debezium
+        id: compose-up
+        shell: bash
+        run: |
+          docker compose --env-file .env.docker up -d --no-build
+          registrar=$(docker compose --env-file .env.docker ps -a -q debezium-register)
+          exit_status=$(timeout 300s docker wait "$registrar")
+          test "$exit_status" = '0'
+
+      - name: Verify booking and cancellation through the frontend proxy
+        run: node scripts/smoke-compose.mjs
+
+      - name: Collect Compose logs on failure
+        id: compose-logs
+        if: ${{ failure() && steps.compose-up.outcome != 'skipped' }}
+        run: docker compose --env-file .env.docker logs --no-color > "$RUNNER_TEMP/compose.log"
+
+      - name: Upload Compose logs
+        if: ${{ failure() && steps.compose-logs.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-logs
+          path: ${{ runner.temp }}/compose.log
+
+      - name: Remove disposable Compose resources
+        if: ${{ always() && steps.compose-up.outcome != 'skipped' }}
+        run: docker compose --env-file .env.docker down --volumes --remove-orphans
+
+      - name: Publish verified images to GitHub Container Registry
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          images_summary="$RUNNER_TEMP/published-images.md"
+          printf '### Published images\n\n' > "$images_summary"
+          while IFS=$'\t' read -r service image; do
+            destination="ghcr.io/${GITHUB_REPOSITORY,,}-${service}:${GITHUB_SHA}"
+            docker image tag "$image" "$destination"
+            docker image push "$destination"
+            printf -- '- `%s`\n' "$destination" >> "$images_summary"
+          done < "$RUNNER_TEMP/seatline-images.tsv"
+          cat "$images_summary" >> "$GITHUB_STEP_SUMMARY"
