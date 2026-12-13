@@ -1,0 +1,32 @@
+# Merge after compose.yaml and set SEATLINE_IMAGE_TAG to the release's commit SHA.
+services:
+  identity-db:
+    image: ghcr.io/raj-mistry-01/seatline-identity-db:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  ticketing-db:
+    image: ghcr.io/raj-mistry-01/seatline-ticketing-db:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  discovery-db:
+    image: ghcr.io/raj-mistry-01/seatline-discovery-db:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  debezium-register:
+    image: ghcr.io/raj-mistry-01/seatline-debezium-register:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  identity:
+    image: ghcr.io/raj-mistry-01/seatline-identity:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  ticketing:
+    image: ghcr.io/raj-mistry-01/seatline-ticketing:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  projection:
+    image: ghcr.io/raj-mistry-01/seatline-projection:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  discovery:
+    image: ghcr.io/raj-mistry-01/seatline-discovery:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  api-gateway:
+    image: ghcr.io/raj-mistry-01/seatline-api-gateway:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
+  frontend:
+    image: ghcr.io/raj-mistry-01/seatline-frontend:${SEATLINE_IMAGE_TAG:?Set SEATLINE_IMAGE_TAG to a published commit SHA}
+    build: !reset null
